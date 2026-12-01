@@ -577,14 +577,14 @@ const LongVideoKaraokeText: React.FC<{
   return (
     <div
       style={{
-        fontSize: 42,
-        lineHeight: 1.5,
+        fontSize: 48,
+        lineHeight: 1.4,
         display: "flex",
         flexWrap: "wrap",
         justifyContent: "center",
         alignItems: "center",
         rowGap: 8,
-        columnGap: 10,
+        columnGap: 12,
         margin: 0,
       }}
     >
@@ -654,18 +654,21 @@ const ExactWordKaraokeCaption: React.FC<{
 
     const result: SentenceGroup[] = [];
     let currentWords: WordTiming[] = [];
+    let charCount = 0;
 
     for (let i = 0; i < rawWords.length; i++) {
       const w = rawWords[i];
       currentWords.push(w);
+      charCount += w.word.trim().length + 1;
 
       const nextW = rawWords[i + 1];
       const isPunctuationEnd =
-        /[.?!:]$/.test(w.word) || (/[.,;]$/.test(w.word) && currentWords.length >= 12);
+        /[.?!:]$/.test(w.word) || (/[.,;]$/.test(w.word) && currentWords.length >= 4);
+      const isMaxChunk = currentWords.length >= 9 || charCount >= 48;
       const isLargeGap = nextW && nextW.startFrame - w.endFrame >= 18;
       const isLast = i === rawWords.length - 1;
 
-      if (isPunctuationEnd || isLargeGap || isLast) {
+      if (isPunctuationEnd || isMaxChunk || isLargeGap || isLast) {
         const sStart = currentWords[0].startFrame;
         const sEnd = currentWords[currentWords.length - 1].endFrame;
         result.push({
@@ -676,6 +679,7 @@ const ExactWordKaraokeCaption: React.FC<{
           disappearFrame: sEnd,
         });
         currentWords = [];
+        charCount = 0;
       }
     }
 
@@ -771,15 +775,15 @@ const ExactWordKaraokeCaption: React.FC<{
         </div>
       )}
 
-      {/* 2. Khung phụ đề Karaoke chuẩn từng từ (Exact Word-level Bounce) */}
+      {/* 2. Khung phụ đề Karaoke chuẩn từng từ 1 dòng (48px) */}
       <div
         style={{
-          maxWidth: 1450,
+          maxWidth: 1680,
           background: "rgba(10, 13, 20, 0.75)",
           backdropFilter: "blur(18px)",
           border: "1.5px solid rgba(255, 255, 255, 0.16)",
           borderRadius: 22,
-          padding: "20px 45px",
+          padding: "16px 38px",
           textAlign: "center",
           boxShadow: "0 18px 45px rgba(0, 0, 0, 0.65)",
           opacity: sentenceFade,
@@ -788,13 +792,13 @@ const ExactWordKaraokeCaption: React.FC<{
       >
         <div
           style={{
-            fontSize: 42,
-            lineHeight: 1.6,
+            fontSize: 48,
+            lineHeight: 1.35,
             display: "flex",
-            flexWrap: "wrap",
+            flexWrap: "nowrap",
+            whiteSpace: "nowrap",
             justifyContent: "center",
             alignItems: "center",
-            rowGap: 10,
             columnGap: 14,
             margin: 0,
           }}
