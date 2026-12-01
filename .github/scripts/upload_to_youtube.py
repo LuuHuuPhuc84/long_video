@@ -172,9 +172,12 @@ def upload_video_to_youtube(video_path, video_id):
     possible_thumbs = [
         vpath.parent / f"thumbnail_{video_id}_A.jpg",
         vpath.parent / f"thumbnail_{video_id}.jpg",
+        vpath.parent / "input" / f"thumbnail_{video_id}.jpg",
         vpath.parent / "thumbnail.jpg",
         Path("output") / video_id / f"thumbnail_{video_id}.jpg",
+        Path("output") / video_id / "input" / f"thumbnail_{video_id}.jpg",
         Path("output") / video_id / "thumbnail.jpg",
+        Path("thumbnails") / f"thumbnail_{video_id}.jpg",
         Path("remotion-video/public") / f"thumbnail_{video_id}.jpg"
     ]
     for pt in possible_thumbs:
@@ -183,15 +186,36 @@ def upload_video_to_youtube(video_path, video_id):
             break
 
     if thumb_file and thumb_file.exists():
-        print(f"🖼 Đang tải ảnh Thumbnail: {thumb_file.name}...")
+        import time
         try:
-            youtube.thumbnails().set(
-                videoId=yt_id,
-                media_body=MediaFileUpload(str(thumb_file))
-            ).execute()
-            print("✓ Tải Thumbnail thành công!")
-        except Exception as e:
-            print(f"⚠️ Không thể tải Thumbnail: {e}")
+            from PIL import Image
+            with Image.open(thumb_file) as im:
+                if im.size != (1920, 1080) or im.format != "JPEG":
+                    im = im.convert("RGB").resize((1920, 1080), Image.LANCZOS)
+                    im.save(thumb_file, format="JPEG", quality=95)
+                    print(f"🔧 Đã chuẩn hóa Thumbnail về 1920x1080 JPEG: {thumb_file.name}")
+        except Exception as pe:
+            print(f"⚠️ Không thể kiểm tra/chuẩn hóa ảnh Thumbnail bằng PIL: {pe}")
+
+        thumb_ok = False
+        for attempt in range(1, 4):
+            try:
+                print(f"🖼 Đang tải ảnh Thumbnail (Lần {attempt}/3): {thumb_file.name}...")
+                youtube.thumbnails().set(
+                    videoId=yt_id,
+                    media_body=MediaFileUpload(str(thumb_file), mimetype="image/jpeg")
+                ).execute()
+                print("✓ Tải Thumbnail lên YouTube thành công 100%!")
+                thumb_ok = True
+                break
+            except Exception as e:
+                print(f"⚠️ Lỗi tải Thumbnail lần {attempt}/3: {e}")
+                if attempt < 3:
+                    time.sleep(3)
+        if not thumb_ok:
+            print(f"❌ CẢNH BÁO: Không thể set Thumbnail tự động sau 3 lần thử. Kiểm tra lại qua Studio: {studio_url}")
+    else:
+        print("⚠️ CẢNH BÁO: Không tìm thấy file thumbnail để upload kèm.")
 
     return {
         "youtube_id": yt_id,
