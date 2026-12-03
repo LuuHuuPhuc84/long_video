@@ -173,10 +173,12 @@ export const TeaEssayVideo: React.FC<TeaEssayVideoProps> = (props) => {
         <FloatingTopicHeader title={title} subtitle={subtitle} />
       </Sequence>
 
-      {/* 6b. Impact Center Typography (3 giây đầu tiên - Golden Retention Hook) */}
-      <Sequence from={0} durationInFrames={90}>
-        <ImpactCenterTypography text={props.impactHook || "AI ĐANG ĐIỀU KHIỂN TÂM TRÍ BẠN?"} />
-      </Sequence>
+      {/* 6b. Impact Center Typography (Chỉ hiển thị khi có impactHook truyền vào, tránh fallback chữ cũ) */}
+      {props.impactHook && (
+        <Sequence from={0} durationInFrames={90}>
+          <ImpactCenterTypography text={props.impactHook} />
+        </Sequence>
+      )}
 
       {/* 6c. Center Hero Text Card cho các cảnh THẺ CHỮ */}
       {scenes.map((scene: EssaySceneItem) => {
@@ -902,26 +904,27 @@ const ExactWordKaraokeCaption: React.FC<{
         zIndex: 45,
       }}
     >
-      {/* 1. Thẻ Highlight đắt giá ở trên */}
+      {/* 1. Thẻ Highlight tinh giản, trong suốt nhẹ để giữ trọn không gian ảnh */}
       {scene.highlight && (
         <div
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: 12,
-            padding: "10px 32px",
-            background: "linear-gradient(135deg, #fbbf24 0%, #e0a96d 100%)",
-            borderRadius: 40,
-            boxShadow:
-              "0 8px 25px rgba(0, 0, 0, 0.65), 0 0 15px rgba(251, 191, 36, 0.45)",
-            marginBottom: 16,
+            gap: 8,
+            padding: "6px 20px",
+            background: "rgba(10, 13, 20, 0.48)",
+            backdropFilter: "blur(10px)",
+            border: "1px solid rgba(224, 169, 109, 0.35)",
+            borderRadius: 30,
+            boxShadow: "0 4px 14px rgba(0, 0, 0, 0.35)",
+            marginBottom: 10,
           }}
         >
           <span
             style={{
-              fontSize: 22,
-              fontWeight: 900,
-              color: "#0c0e14",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#e8c49a",
               letterSpacing: 0.8,
               WebkitFontSmoothing: "antialiased",
             }}
@@ -1101,27 +1104,27 @@ const PacedSentenceCaption: React.FC<{ scene: EssaySceneItem }> = ({
         zIndex: 45,
       }}
     >
-      {/* 1. Thẻ Highlight đắt giá ở trên: Chữ 22px to rõ, tương phản đanh thép */}
+      {/* 1. Thẻ Highlight tinh giản, trong suốt nhẹ để giữ trọn không gian ảnh */}
       {scene.highlight && (
         <div
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: 12,
-            padding: "10px 32px",
-            background:
-              "linear-gradient(135deg, #fbbf24 0%, #e0a96d 100%)",
-            borderRadius: 40,
-            boxShadow:
-              "0 8px 25px rgba(0, 0, 0, 0.65), 0 0 15px rgba(251, 191, 36, 0.45)",
-            marginBottom: 16,
+            gap: 8,
+            padding: "6px 20px",
+            background: "rgba(10, 13, 20, 0.48)",
+            backdropFilter: "blur(10px)",
+            border: "1px solid rgba(224, 169, 109, 0.35)",
+            borderRadius: 30,
+            boxShadow: "0 4px 14px rgba(0, 0, 0, 0.35)",
+            marginBottom: 10,
           }}
         >
           <span
             style={{
-              fontSize: 22,
-              fontWeight: 900,
-              color: "#0c0e14",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#e8c49a",
               letterSpacing: 0.8,
               WebkitFontSmoothing: "antialiased",
             }}
