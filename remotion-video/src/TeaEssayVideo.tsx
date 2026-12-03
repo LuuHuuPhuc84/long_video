@@ -7,7 +7,9 @@ import {
   Sequence,
   staticFile,
   useCurrentFrame,
+  useVideoConfig,
   interpolate,
+  spring,
   Easing,
 } from "remotion";
 
@@ -17,10 +19,13 @@ export interface WordTiming {
   endFrame: number;
 }
 
+export type ScenePacing = "fast" | "medium" | "slow";
+
 export interface EssaySceneItem {
   scene: number;
   chapter?: string;
   tag?: string;
+  pacing?: ScenePacing;
   text: string;
   highlight: string;
   image?: string;
@@ -53,13 +58,15 @@ export interface StylePresetConfig {
   filter: string;
   washColor: string;
   vignette: string;
+  ambientGlow?: string;
 }
 
 export const STYLE_PRESETS: Record<string, StylePresetConfig> = {
   zen_amber: {
-    filter: "none",
-    washColor: "transparent",
-    vignette: "none",
+    filter: "contrast(1.05) saturate(0.92) sepia(0.08) brightness(0.97)",
+    washColor: "rgba(224, 169, 109, 0.08)",
+    vignette: "radial-gradient(circle at 50% 50%, transparent 62%, rgba(8, 9, 12, 0.34) 100%)",
+    ambientGlow: "rgba(224, 169, 109, 0.06)",
   },
   clean_natural: {
     filter: "none",
@@ -101,9 +108,16 @@ export const TeaEssayVideo: React.FC<TeaEssayVideoProps> = (props) => {
         overflow: "hidden",
       }}
     >
-      {/* 1. Cinematic B-Roll 16:9: Hòa tan mượt mà (Cross-fade), triệt tiêu hoàn toàn màn hình đen */}
+      {/* 1. Cinematic B-Roll 16:9: Hòa tan mượt mà (Cross-fade) & Dip to Warm Black khi chuyển Chương */}
       {scenes.map((scene: EssaySceneItem, index: number) => {
+        const prevScene = index > 0 ? scenes[index - 1] : undefined;
         const nextScene = scenes[index + 1];
+        const isChapterChange = Boolean(
+          index > 0 &&
+            scene.chapter &&
+            prevScene?.chapter &&
+            scene.chapter !== prevScene.chapter
+        );
         // Kéo dài ảnh phủ kín cả khoảng lặng âm thanh và gối đầu 15 frames vào cảnh sau
         const bgDuration = nextScene
           ? Math.max(scene.durationInFrames, nextScene.startFrame - scene.startFrame + 15)
@@ -120,6 +134,7 @@ export const TeaEssayVideo: React.FC<TeaEssayVideoProps> = (props) => {
               durationInFrames={bgDuration}
               index={index}
               filter={preset.filter}
+              isChapterChange={isChapterChange}
             />
           </Sequence>
         );
@@ -129,6 +144,7 @@ export const TeaEssayVideo: React.FC<TeaEssayVideoProps> = (props) => {
       <SoftCinemaOverlay
         washColor={preset.washColor}
         vignette={preset.vignette}
+        ambientGlow={preset.ambientGlow}
       />
 
       {/* 3. Audio (Single Pre-mixed Voiceover + Ambient BGM) */}
@@ -219,26 +235,59 @@ export const TeaEssayVideo: React.FC<TeaEssayVideoProps> = (props) => {
   );
 };
 
-// Hiển thị B-roll: Hỗ trợ cả Video Footage (.mp4) chuyển động thực tế và Ảnh tĩnh Ken Burns
+// Hiển thị B-roll: Hỗ trợ cả Video Footage (.mp4) chuyển động thực tế và Ảnh tĩnh với 6 Motion Archetypes theo Pacing
+const MOTION_ARCHETYPES_LONG = [
+  { scaleFrom: 1.02, scaleTo: 1.13, xFrom: -8, xTo: 8, yFrom: 0, yTo: 0, rotTo: 0.35 },
+  { scaleFrom: 1.13, scaleTo: 1.03, xFrom: 8, xTo: -8, yFrom: 0, yTo: 0, rotTo: -0.35 },
+  { scaleFrom: 1.06, scaleTo: 1.10, xFrom: 0, xTo: 0, yFrom: 12, yTo: -12, rotTo: 0.2 },
+  { scaleFrom: 1.09, scaleTo: 1.05, xFrom: 0, xTo: 0, yFrom: -12, yTo: 12, rotTo: -0.2 },
+  { scaleFrom: 1.03, scaleTo: 1.11, xFrom: -10, xTo: 10, yFrom: 8, yTo: -8, rotTo: 0.3 },
+  { scaleFrom: 1.02, scaleTo: 1.05, xFrom: -3, xTo: 3, yFrom: 2, yTo: -2, rotTo: 0.1 },
+] as const;
+
 const CinematicSceneBackground: React.FC<{
   scene: EssaySceneItem;
   durationInFrames: number;
   index: number;
   filter?: string;
-}> = ({ scene, durationInFrames, index, filter }) => {
+  isChapterChange?: boolean;
+}> = ({ scene, durationInFrames, index, filter, isChapterChange }) => {
   const frame = useCurrentFrame();
-  const isEven = index % 2 === 0;
+  const pacing: ScenePacing = scene.pacing || "medium";
+  const fadeFrames = pacing === "fast" ? 6 : pacing === "slow" ? 22 : 15;
+  const ampMultiplier = pacing === "fast" ? 1.15 : pacing === "slow" ? 0.75 : 1.0;
 
-  // Hiệu ứng hòa tan mượt mà (Cross-fade / Dissolve) 15 frames đầu mỗi cảnh (trừ cảnh đầu tiên)
+  // Chọn Motion Archetype đa dạng (tránh lặp đều chẵn/lẻ); đoạn slow ưu tiên archetype êm
+  const archetypeIdx =
+    pacing === "slow" && index % 3 === 2
+      ? 5
+      : (index * 5 + (scene.scene || index)) % MOTION_ARCHETYPES_LONG.length;
+  const arch = MOTION_ARCHETYPES_LONG[archetypeIdx];
+
+  // Khi đổi Chương: Dip to Warm Black nhẹ (0-8 tối ấm, 8-22 hiện dần) để tạo nhịp nghỉ thiền định
   const fadeIn =
     index === 0
       ? 1
-      : interpolate(frame, [0, 15], [0, 1], {
-          extrapolateRight: "clamp",
-          easing: Easing.inOut(Easing.quad),
-        });
+      : isChapterChange
+        ? interpolate(frame, [0, 8, 22], [0, 0.08, 1], {
+            extrapolateLeft: "clamp",
+            extrapolateRight: "clamp",
+            easing: Easing.inOut(Easing.quad),
+          })
+        : interpolate(frame, [0, fadeFrames], [0, 1], {
+            extrapolateLeft: "clamp",
+            extrapolateRight: "clamp",
+            easing: Easing.inOut(Easing.quad),
+          });
 
   if (scene.video) {
+    const videoScale =
+      pacing === "fast"
+        ? interpolate(frame, [0, durationInFrames], [1.0, 1.04], {
+            extrapolateLeft: "clamp",
+            extrapolateRight: "clamp",
+          })
+        : 1.0;
     return (
       <AbsoluteFill style={{ overflow: "hidden", opacity: fadeIn }}>
         <OffthreadVideo
@@ -247,6 +296,7 @@ const CinematicSceneBackground: React.FC<{
             width: "100%",
             height: "100%",
             objectFit: "cover",
+            transform: videoScale !== 1.0 ? `scale(${videoScale.toFixed(4)})` : undefined,
             filter: filter || "none",
           }}
           muted
@@ -258,16 +308,43 @@ const CinematicSceneBackground: React.FC<{
   const scale = interpolate(
     frame,
     [0, durationInFrames],
-    isEven ? [1.02, 1.13] : [1.13, 1.03],
+    [arch.scaleFrom, arch.scaleTo],
     { extrapolateRight: "clamp", easing: Easing.bezier(0.25, 0.1, 0.25, 1) }
   );
 
   const translateX = interpolate(
     frame,
     [0, durationInFrames],
-    isEven ? [-10, 10] : [10, -10],
+    [arch.xFrom * ampMultiplier, arch.xTo * ampMultiplier],
     { extrapolateRight: "clamp" }
   );
+
+  const translateY = interpolate(
+    frame,
+    [0, durationInFrames],
+    [arch.yFrom * ampMultiplier, arch.yTo * ampMultiplier],
+    { extrapolateRight: "clamp" }
+  );
+
+  const rotateDeg = interpolate(
+    frame,
+    [0, durationInFrames],
+    [0, arch.rotTo * ampMultiplier],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+  );
+  const focusBlur =
+    index > 0
+      ? interpolate(frame, [0, Math.min(14, fadeFrames)], [2.4, 0], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+          easing: Easing.out(Easing.quad),
+        })
+      : 0;
+  const baseFilter = filter && filter !== "none" ? filter : "";
+  const combinedFilter =
+    focusBlur > 0.05
+      ? `${baseFilter} blur(${focusBlur.toFixed(2)}px)`.trim()
+      : baseFilter || "none";
 
   return (
     <AbsoluteFill style={{ overflow: "hidden", opacity: fadeIn }}>
@@ -277,8 +354,8 @@ const CinematicSceneBackground: React.FC<{
           width: "100%",
           height: "100%",
           objectFit: "cover",
-          transform: `scale(${scale}) translate(${translateX}px, 0px)`,
-          filter: filter || "none",
+          transform: `scale(${scale}) translate(${translateX.toFixed(2)}px, ${translateY.toFixed(2)}px) rotate(${rotateDeg.toFixed(3)}deg)`,
+          filter: combinedFilter,
         }}
       />
     </AbsoluteFill>
@@ -288,12 +365,24 @@ const CinematicSceneBackground: React.FC<{
 // Impact Center Typography: Chữ điểm nhấn trung tâm ở 3s đầu tiên (Golden Retention Hook)
 const ImpactCenterTypography: React.FC<{ text: string }> = ({ text }) => {
   const frame = useCurrentFrame();
-  const opacity = interpolate(frame, [0, 12, 70, 85], [0, 1, 1, 0], {
+  const { fps } = useVideoConfig();
+  const enter = spring({
+    frame,
+    fps,
+    config: { damping: 200, stiffness: 110 },
+  });
+  const fadeOut = interpolate(frame, [70, 85], [1, 0], {
+    extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const scale = interpolate(frame, [0, 12, 85], [1.08, 1.0, 0.98], {
+  const opacity = Math.min(enter, fadeOut);
+  const scale = interpolate(enter, [0, 1], [1.06, 1.0], {
+    extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
-    easing: Easing.out(Easing.cubic),
+  });
+  const enterBlur = interpolate(enter, [0, 1], [4, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
   });
 
   return (
@@ -311,6 +400,7 @@ const ImpactCenterTypography: React.FC<{ text: string }> = ({ text }) => {
         zIndex: 55,
         opacity,
         transform: `scale(${scale})`,
+        filter: enterBlur > 0.1 ? `blur(${enterBlur.toFixed(2)}px)` : "none",
         pointerEvents: "none",
       }}
     >
@@ -359,11 +449,31 @@ const ImpactCenterTypography: React.FC<{ text: string }> = ({ text }) => {
 
 
 // QUY CHUẨN TÔNG MÀU THEO PRESET (ZEN AMBER / CLEAN NATURAL / VINTAGE...):
+const AMBIENT_PARTICLES = Array.from({ length: 12 }, (_, i) => ({
+  id: i,
+  baseX: ((i * 31 + 11) % 90) + 5,
+  baseY: ((i * 47 + 17) % 82) + 8,
+  size: 2.5 + (i % 3) * 1.3,
+  speedY: 0.08 + (i % 4) * 0.03,
+  phase: i * 0.9,
+  maxOpacity: 0.14 + (i % 3) * 0.06,
+}));
+
+const GRAIN_SVG_DATA_URI =
+  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E\")";
+
 const SoftCinemaOverlay: React.FC<{
   washColor?: string;
   vignette?: string;
-}> = ({ washColor, vignette }) => {
-  if (!washColor && !vignette) return null;
+  ambientGlow?: string;
+}> = ({ washColor, vignette, ambientGlow }) => {
+  const frame = useCurrentFrame();
+  const grainOffsetX = (frame * 17) % 200;
+  const grainOffsetY = (frame * 23) % 200;
+
+  // Nhịp thở ánh sáng nhẹ (chu kỳ ~12 giây @ 30fps) tạo dấu ấn thị giác hữu cơ
+  const glowShift = Math.sin(frame / 180) * 6;
+  const glowOpacity = 0.75 + Math.sin(frame / 120) * 0.25;
 
   return (
     <AbsoluteFill style={{ pointerEvents: "none", zIndex: 4 }}>
@@ -377,6 +487,16 @@ const SoftCinemaOverlay: React.FC<{
           }}
         />
       )}
+      {ambientGlow && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: glowOpacity,
+            background: `radial-gradient(ellipse 65% 55% at ${20 + glowShift}% 18%, ${ambientGlow} 0%, transparent 70%)`,
+          }}
+        />
+      )}
       {vignette && vignette !== "none" && (
         <div
           style={{
@@ -386,6 +506,42 @@ const SoftCinemaOverlay: React.FC<{
           }}
         />
       )}
+      {/* Lớp Film Grain hữu cơ siêu nhẹ (3.2%) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundImage: GRAIN_SVG_DATA_URI,
+          backgroundRepeat: "repeat",
+          backgroundSize: "200px 200px",
+          backgroundPosition: `${grainOffsetX}px ${grainOffsetY}px`,
+          opacity: 0.032,
+          mixBlendMode: "overlay",
+        }}
+      />
+      {/* Hạt bụi ánh sáng ấm trôi chậm */}
+      {AMBIENT_PARTICLES.map((p) => {
+        const y = ((p.baseY - frame * p.speedY) % 100 + 100) % 100;
+        const x = p.baseX + Math.sin(frame / 55 + p.phase) * 1.8;
+        const alpha = p.maxOpacity * (0.55 + 0.45 * Math.sin(frame / 36 + p.phase));
+        return (
+          <div
+            key={p.id}
+            style={{
+              position: "absolute",
+              left: `${x}%`,
+              top: `${y}%`,
+              width: p.size,
+              height: p.size,
+              borderRadius: "50%",
+              backgroundColor: "rgba(224, 169, 109, 0.85)",
+              boxShadow: "0 0 8px rgba(224, 169, 109, 0.4)",
+              opacity: alpha,
+              filter: "blur(0.6px)",
+            }}
+          />
+        );
+      })}
     </AbsoluteFill>
   );
 };
@@ -1133,18 +1289,31 @@ const CenterHeroTextCard: React.FC<{
   durationInFrames: number;
 }> = ({ highlight, chapter, tag, durationInFrames }) => {
   const frame = useCurrentFrame();
-  const opacity = interpolate(
+  const { fps } = useVideoConfig();
+  const enter = spring({
     frame,
-    [0, 15, durationInFrames - 15, durationInFrames],
-    [0, 1, 1, 0],
-    { extrapolateRight: "clamp" }
-  );
-  const scale = interpolate(
+    fps,
+    config: { damping: 200, stiffness: 105 },
+  });
+  const fadeOut = interpolate(
     frame,
-    [0, 20, durationInFrames],
-    [0.96, 1.0, 1.02],
-    { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) }
+    [durationInFrames - 15, durationInFrames],
+    [1, 0],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
   );
+  const opacity = Math.min(enter, fadeOut);
+  const translateY = interpolate(enter, [0, 1], [14, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const scale = interpolate(enter, [0, 1], [0.97, 1.0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const enterBlur = interpolate(enter, [0, 1], [3, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
 
   return (
     <div
@@ -1160,7 +1329,8 @@ const CenterHeroTextCard: React.FC<{
         justifyContent: "center",
         zIndex: 42,
         opacity,
-        transform: `scale(${scale})`,
+        transform: `translateY(${translateY}px) scale(${scale})`,
+        filter: enterBlur > 0.1 ? `blur(${enterBlur.toFixed(2)}px)` : "none",
         pointerEvents: "none",
         padding: "0 60px",
       }}
