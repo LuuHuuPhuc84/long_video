@@ -1,0 +1,55 @@
+name: 📺 Daily Upload Long Video from Drive to YouTube
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_uploads_per_24h:
+        description: "Giới hạn số video tối đa upload trong 24h (mặc định 1)"
+        required: false
+        default: "1"
+      video_id:
+        description: "Để trống = tự chọn tập tiếp theo trên Drive; hoặc nhập nct_epXX"
+        required: false
+        default: ""
+      publish_hour:
+        description: "Giờ hẹn phát sóng mặc định (UTC+7, vd 20:30)"
+        required: false
+        default: "20:30"
+      dry_run:
+        description: "Chạy thử kiểm tra tập sẽ chọn (không upload thật)"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  upload:
+    name: 📺 Upload 1 Long Video từ Drive lên YouTube
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐍 Cài đặt Python & thư viện Google API
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 📦 Cài đặt dependencies
+        run: python3 -m pip install --quiet google-api-python-client google-auth pillow
+
+      - name: 🚀 Quét Drive & Upload 1 video dài lên YouTube
+        env:
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          GDRIVE_SA_KEY: ${{ secrets.GDRIVE_SA_KEY }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          MAX_UPLOADS_PER_24H: ${{ github.event.inputs.max_uploads_per_24h }}
+          TARGET_VIDEO_ID: ${{ github.event.inputs.video_id }}
+          PUBLISH_HOUR: ${{ github.event.inputs.publish_hour }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: python3 .github/scripts/daily_upload_from_drive.py
