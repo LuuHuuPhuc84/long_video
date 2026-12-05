@@ -44,12 +44,10 @@ def parse_iso_utc(dt_str):
         return None
 
 
-def inspect_youtube_channel(youtube):
+def inspect_youtube_channel(youtube, window_hours=168):
     """
-    Trả về:
-    - uploads_last_24h: số video upload trong 24h gần nhất
-    - existing_videos: dict {video_id: {youtube_id, youtube_url, publish_at, privacy_status}}
-    - occupied_dates_vn: set các ngày YYYY-MM-DD (UTC+7) đã có video dài hẹn giờ hoặc đăng từ hôm nay
+    Chỉ đếm các video Long (`#(nct_)ep*`) upload trong `window_hours` gần nhất (mặc định 168h = 1 tuần)
+    để không bị xung đột bộ đếm với Shorts trên cùng kênh.
     """
     ch = youtube.channels().list(part="contentDetails", mine=True).execute()
     items = ch.get("items", [])
@@ -75,9 +73,9 @@ def inspect_youtube_channel(youtube):
 
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     today_vn = now_utc.astimezone(TZ_VN).date()
-    cutoff_24h = now_utc - datetime.timedelta(hours=24)
+    cutoff_dt = now_utc - datetime.timedelta(hours=window_hours)
 
-    uploads_last_24h = 0
+    uploads_in_window = 0
     existing_videos = {}
     occupied_dates_vn = set()
 
@@ -100,10 +98,10 @@ def inspect_youtube_channel(youtube):
                     found_vid = str(t).strip().lower()
                     break
 
-        if pub_at_dt and pub_at_dt >= cutoff_24h:
-            uploads_last_24h += 1
-
         if found_vid:
+            if pub_at_dt and pub_at_dt >= cutoff_dt:
+                uploads_in_window += 1
+
             if sched_dt:
                 d_vn = sched_dt.astimezone(TZ_VN).date()
                 if d_vn >= today_vn:
@@ -121,7 +119,7 @@ def inspect_youtube_channel(youtube):
                     "privacy_status": stat.get("privacyStatus"),
                 }
 
-    return uploads_last_24h, existing_videos, occupied_dates_vn
+    return uploads_in_window, existing_videos, occupied_dates_vn
 
 
 def list_drive_episode_folders(drive_service, parent_folder_id):
@@ -200,12 +198,15 @@ def compute_next_schedule(existing_schedule_str, occupied_dates_vn, publish_hour
 
 def load_upload_policy():
     policy_path = SCRIPT_DIR.parent / "upload_policy.json"
-    policy = {"max_uploads_per_24h": 1, "publish_hour": "20:30"}
+    policy = {"max_uploads_per_window": 1, "window_hours": 168, "publish_hour": "20:30"}
     if policy_path.exists():
         try:
             data = json.loads(policy_path.read_text(encoding="utf-8"))
-            if isinstance(data.get("max_uploads_per_24h"), int):
-                policy["max_uploads_per_24h"] = data["max_uploads_per_24h"]
+            max_val = data.get("max_uploads_per_window", data.get("max_uploads_per_24h"))
+            if isinstance(max_val, int):
+                policy["max_uploads_per_window"] = max_val
+            if isinstance(data.get("window_hours"), int):
+                policy["window_hours"] = data["window_hours"]
             if data.get("publish_hour"):
                 policy["publish_hour"] = str(data["publish_hour"]).strip()
         except Exception as e:
@@ -219,7 +220,8 @@ def main():
     env_hour = (os.environ.get("PUBLISH_HOUR") or "").strip()
 
     parser = argparse.ArgumentParser(description="Daily upload 1 un-uploaded Long Video from Google Drive to YouTube.")
-    parser.add_argument("--max-per-24h", type=int, default=int(env_max) if env_max else policy["max_uploads_per_24h"])
+    parser.add_argument("--max-per-window", type=int, default=int(env_max) if env_max else policy["max_uploads_per_window"])
+    parser.add_argument("--window-hours", type=int, default=policy["window_hours"])
     parser.add_argument("--video-id", default=(os.environ.get("TARGET_VIDEO_ID") or "").strip().lower())
     parser.add_argument("--publish-hour", default=env_hour or policy["publish_hour"])
     parser.add_argument("--dry-run", action="store_true", default=(os.environ.get("DRY_RUN", "false").lower() == "true"))
@@ -241,11 +243,11 @@ def main():
         sys.exit(1)
     drive_service = build("drive", "v3", credentials=drive_creds)
 
-    uploads_24h, existing_yt, occupied_dates = inspect_youtube_channel(youtube)
-    print(f"📊 YouTube 24h gần nhất: {uploads_24h} upload (giới hạn: {args.max_per_24h}/24h).")
+    uploads_in_win, existing_yt, occupied_dates = inspect_youtube_channel(youtube, window_hours=args.window_hours)
+    print(f"📊 Long Video trong {args.window_hours}h gần nhất: {uploads_in_win} upload (giới hạn: {args.max_per_window}/{args.window_hours}h).")
 
-    if uploads_24h >= args.max_per_24h and not args.force:
-        print(f"🛑 Đã đạt giới hạn {args.max_per_24h} video/24h. Dừng an toàn.")
+    if uploads_in_win >= args.max_per_window and not args.force:
+        print(f"🛑 Đã đạt giới hạn {args.max_per_window} Long/{args.window_hours}h. Dừng an toàn.")
         return
 
     folders = list_drive_episode_folders(drive_service, gdrive_folder_id)
