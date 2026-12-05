@@ -29,6 +29,9 @@ jobs:
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
 
       - name: 🐍 Cài đặt Python & thư viện Google API
         uses: actions/setup-python@v5
