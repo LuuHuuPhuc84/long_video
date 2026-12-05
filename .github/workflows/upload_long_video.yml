@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       max_uploads_per_24h:
-        description: "Giới hạn số video tối đa upload trong 24h (mặc định 1)"
+        description: "Để trống = dùng .github/upload_policy.json; hoặc nhập số để ghi đè"
         required: false
-        default: "1"
+        default: ""
       video_id:
         description: "Để trống = tự chọn tập tiếp theo trên Drive; hoặc nhập nct_epXX"
         required: false
         default: ""
       publish_hour:
-        description: "Giờ hẹn phát sóng mặc định (UTC+7, vd 20:30)"
+        description: "Để trống = dùng .github/upload_policy.json; hoặc nhập HH:MM (UTC+7)"
         required: false
-        default: "20:30"
+        default: ""
       dry_run:
         description: "Chạy thử kiểm tra tập sẽ chọn (không upload thật)"
         type: boolean

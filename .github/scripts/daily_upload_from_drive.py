@@ -198,11 +198,30 @@ def compute_next_schedule(existing_schedule_str, occupied_dates_vn, publish_hour
         candidate_date += datetime.timedelta(days=1)
 
 
+def load_upload_policy():
+    policy_path = SCRIPT_DIR.parent / "upload_policy.json"
+    policy = {"max_uploads_per_24h": 1, "publish_hour": "20:30"}
+    if policy_path.exists():
+        try:
+            data = json.loads(policy_path.read_text(encoding="utf-8"))
+            if isinstance(data.get("max_uploads_per_24h"), int):
+                policy["max_uploads_per_24h"] = data["max_uploads_per_24h"]
+            if data.get("publish_hour"):
+                policy["publish_hour"] = str(data["publish_hour"]).strip()
+        except Exception as e:
+            print(f"⚠️ Không đọc được upload_policy.json ({e}), dùng mặc định.")
+    return policy
+
+
 def main():
+    policy = load_upload_policy()
+    env_max = (os.environ.get("MAX_UPLOADS_PER_24H") or "").strip()
+    env_hour = (os.environ.get("PUBLISH_HOUR") or "").strip()
+
     parser = argparse.ArgumentParser(description="Daily upload 1 un-uploaded Long Video from Google Drive to YouTube.")
-    parser.add_argument("--max-per-24h", type=int, default=int(os.environ.get("MAX_UPLOADS_PER_24H", "1")))
+    parser.add_argument("--max-per-24h", type=int, default=int(env_max) if env_max else policy["max_uploads_per_24h"])
     parser.add_argument("--video-id", default=(os.environ.get("TARGET_VIDEO_ID") or "").strip().lower())
-    parser.add_argument("--publish-hour", default=(os.environ.get("PUBLISH_HOUR") or "20:30").strip())
+    parser.add_argument("--publish-hour", default=env_hour or policy["publish_hour"])
     parser.add_argument("--dry-run", action="store_true", default=(os.environ.get("DRY_RUN", "false").lower() == "true"))
     parser.add_argument("--force", action="store_true", default=(os.environ.get("FORCE_UPLOAD", "false").lower() == "true"))
     args = parser.parse_args()

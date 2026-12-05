@@ -1,0 +1,5 @@
+{
+  "max_uploads_per_24h": 1,
+  "publish_hour": "20:30",
+  "note": "Chỉnh trực tiếp tại đây và push lên main; Make.com chỉ cần gửi {\"ref\": \"main\"}."
+}
