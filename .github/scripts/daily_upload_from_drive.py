@@ -52,24 +52,32 @@ def inspect_youtube_channel(youtube, window_hours=168):
     ch = youtube.channels().list(part="contentDetails", mine=True).execute()
     items = ch.get("items", [])
     if not items:
-        return 0, {}, set()
+        return 0, {}, set(), 0
 
     uploads_pid = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-    pl_items = youtube.playlistItems().list(
-        part="snippet", playlistId=uploads_pid, maxResults=50
-    ).execute().get("items", [])
+    yt_ids = []
+    page_token = None
+    for _ in range(4):
+        pl_res = youtube.playlistItems().list(
+            part="snippet", playlistId=uploads_pid, maxResults=50, pageToken=page_token
+        ).execute()
+        for it in pl_res.get("items", []):
+            vid_id = it.get("snippet", {}).get("resourceId", {}).get("videoId")
+            if vid_id:
+                yt_ids.append(vid_id)
+        page_token = pl_res.get("nextPageToken")
+        if not page_token:
+            break
 
-    yt_ids = [
-        it["snippet"]["resourceId"]["videoId"]
-        for it in pl_items
-        if it.get("snippet", {}).get("resourceId", {}).get("videoId")
-    ]
     if not yt_ids:
-        return 0, {}, set()
+        return 0, {}, set(), 0
 
-    vids_res = youtube.videos().list(
-        part="snippet,status", id=",".join(yt_ids[:50])
-    ).execute().get("items", [])
+    vids_res = []
+    for i in range(0, len(yt_ids), 50):
+        chunk = yt_ids[i:i + 50]
+        vids_res.extend(
+            youtube.videos().list(part="snippet,status", id=",".join(chunk)).execute().get("items", [])
+        )
 
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     today_vn = now_utc.astimezone(TZ_VN).date()
@@ -78,6 +86,7 @@ def inspect_youtube_channel(youtube, window_hours=168):
     uploads_in_window = 0
     existing_videos = {}
     occupied_dates_vn = set()
+    max_ep_on_yt = 0
 
     for v in vids_res:
         yt_id = v["id"]
@@ -99,6 +108,12 @@ def inspect_youtube_channel(youtube, window_hours=168):
                     break
 
         if found_vid:
+            m_num = re.search(r"ep(\d+)$", found_vid, re.IGNORECASE)
+            if m_num:
+                ep_num = int(m_num.group(1))
+                if ep_num > max_ep_on_yt:
+                    max_ep_on_yt = ep_num
+
             if pub_at_dt and pub_at_dt >= cutoff_dt:
                 uploads_in_window += 1
 
@@ -119,7 +134,7 @@ def inspect_youtube_channel(youtube, window_hours=168):
                     "privacy_status": stat.get("privacyStatus"),
                 }
 
-    return uploads_in_window, existing_videos, occupied_dates_vn
+    return uploads_in_window, existing_videos, occupied_dates_vn, max_ep_on_yt
 
 
 def list_drive_episode_folders(drive_service, parent_folder_id):
@@ -243,8 +258,10 @@ def main():
         sys.exit(1)
     drive_service = build("drive", "v3", credentials=drive_creds)
 
-    uploads_in_win, existing_yt, occupied_dates = inspect_youtube_channel(youtube, window_hours=args.window_hours)
+    uploads_in_win, existing_yt, occupied_dates, max_ep_on_yt = inspect_youtube_channel(youtube, window_hours=args.window_hours)
     print(f"📊 Long Video trong {args.window_hours}h gần nhất: {uploads_in_win} upload (giới hạn: {args.max_per_window}/{args.window_hours}h).")
+    if max_ep_on_yt > 0:
+        print(f"📌 Tập Long lớn nhất hiện có trên YouTube: ep{max_ep_on_yt:02d} (chỉ upload tập có số > {max_ep_on_yt}).")
 
     if uploads_in_win >= args.max_per_window and not args.force:
         print(f"🛑 Đã đạt giới hạn {args.max_per_window} Long/{args.window_hours}h. Dừng an toàn.")
@@ -256,8 +273,10 @@ def main():
     selected = None
     backfilled = 0
 
-    for _, vid, folder_id in folders:
+    for ep_num, vid, folder_id in folders:
         if args.video_id and vid != args.video_id:
+            continue
+        if not args.video_id and ep_num <= max_ep_on_yt:
             continue
 
         files_map = list_folder_files(drive_service, folder_id)
