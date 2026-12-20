@@ -81,7 +81,8 @@ def inspect_youtube_channel(youtube, window_hours=168):
 
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     today_vn = now_utc.astimezone(TZ_VN).date()
-    cutoff_dt = now_utc - datetime.timedelta(hours=window_hours)
+    window_days = max(1, (int(window_hours) + 23) // 24)
+    cutoff_date_vn = today_vn - datetime.timedelta(days=window_days - 1)
 
     uploads_in_window = 0
     existing_videos = {}
@@ -114,15 +115,11 @@ def inspect_youtube_channel(youtube, window_hours=168):
                 if ep_num > max_ep_on_yt:
                     max_ep_on_yt = ep_num
 
-            if pub_at_dt and pub_at_dt >= cutoff_dt:
-                uploads_in_window += 1
-
-            if sched_dt:
-                d_vn = sched_dt.astimezone(TZ_VN).date()
-                if d_vn >= today_vn:
-                    occupied_dates_vn.add(d_vn)
-            elif pub_at_dt and stat.get("privacyStatus") == "public":
-                d_vn = pub_at_dt.astimezone(TZ_VN).date()
+            target_dt = sched_dt or (pub_at_dt if stat.get("privacyStatus") == "public" else None)
+            if target_dt:
+                d_vn = target_dt.astimezone(TZ_VN).date()
+                if cutoff_date_vn <= d_vn <= today_vn:
+                    uploads_in_window += 1
                 if d_vn >= today_vn:
                     occupied_dates_vn.add(d_vn)
 
