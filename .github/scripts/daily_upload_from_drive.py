@@ -99,12 +99,12 @@ def inspect_youtube_channel(youtube, window_hours=168):
         desc = snip.get("description", "") or ""
         tags = snip.get("tags", []) or []
         found_vid = None
-        m = re.search(r"#?((?:nct_)?ep\d+)\b", desc, re.IGNORECASE)
+        m = re.search(r"#?((?:nct_|essay_)?ep\d+)\b", desc, re.IGNORECASE)
         if m:
             found_vid = m.group(1).lower()
         else:
             for t in tags:
-                if re.fullmatch(r"(?:nct_)?ep\d+", str(t).strip(), re.IGNORECASE):
+                if re.fullmatch(r"(?:nct_|essay_)?ep\d+", str(t).strip(), re.IGNORECASE):
                     found_vid = str(t).strip().lower()
                     break
 
@@ -153,7 +153,7 @@ def list_drive_episode_folders(drive_service, parent_folder_id):
             includeItemsFromAllDrives=True,
         ).execute()
         for f in res.get("files", []):
-            m = re.fullmatch(r"(?:nct_)?ep(\d+)", f["name"].strip(), re.IGNORECASE)
+            m = re.fullmatch(r"(?:nct_|essay_)?ep(\d+)", f["name"].strip(), re.IGNORECASE)
             if m:
                 folders.append((int(m.group(1)), f["name"].strip().lower(), f["id"]))
         page_token = res.get("nextPageToken")
